@@ -23,6 +23,19 @@ const supabase = createClient() as any
 const initials = (name: string) => name.trim().slice(0, 2).toUpperCase()
 const dateLabel = (value: string) => new Intl.DateTimeFormat('es', { hour: '2-digit', minute: '2-digit' }).format(new Date(value))
 
+function GroupAvatar({ room, className = '' }: { room: Pick<DiscoverRoom, 'name' | 'avatar_url'>; className?: string }) {
+  const url = room.avatar_url && (room.avatar_url.startsWith('https://') || (room.avatar_url.startsWith('/') && !room.avatar_url.startsWith('//')))
+    ? room.avatar_url
+    : null
+
+  return (
+    <span className={`room-avatar ${className}`} aria-hidden="true">
+      <span>{initials(room.name)}</span>
+      {url && <img src={url} alt="" loading="lazy" onError={(event) => { event.currentTarget.style.display = 'none' }} />}
+    </span>
+  )
+}
+
 export function MessagingWorkspace({ userId, email, username }: Props) {
   const router = useRouter()
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -244,7 +257,7 @@ export function MessagingWorkspace({ userId, email, username }: Props) {
           <div className="section-label"><span>TUS GRUPOS</span><span className="count-label">{rooms.length.toString().padStart(2, '0')}</span></div>
           <div className="room-list">
             {rooms.map((room) => <button key={room.id} className={`room-item ${selectedRoom?.id === room.id ? 'selected' : ''}`} onClick={() => void selectRoom(room)}>
-              <span className="room-avatar">{initials(room.name)}</span><span className="room-copy"><strong>{room.name}</strong><small>{room.description || 'Conversación de grupo'}</small></span>
+              <GroupAvatar room={room} /><span className="room-copy"><strong>{room.name}</strong><small>{room.description || 'Conversación de grupo'}</small></span>
               {room.unread > 0 && <span className="unread-badge" aria-label={`${room.unread} mensajes no leídos`}>{room.unread > 9 ? '9+' : room.unread}</span>}
             </button>)}
             {!rooms.length && <div className="sidebar-empty"><MessageCircle aria-hidden="true" /><p>Aún no estás en ningún grupo.</p><span>Descubre una conversación o crea una nueva.</span></div>}
@@ -266,7 +279,7 @@ export function MessagingWorkspace({ userId, email, username }: Props) {
         <section className="chat-column" aria-label="Conversación">
           {selectedRoom ? <>
             <div className="chat-header">
-              <div className="chat-title-wrap"><span className="room-avatar large">{initials(selectedRoom.name)}</span><div><div className="chat-title-line"><h1>{selectedRoom.name}</h1><span className="private-pill"><span className="online-pip" /> EN VIVO</span></div><p>{selectedRoom.description || 'Conversación de grupo'} <span className="title-separator">·</span> {members.length} miembros</p></div></div>
+              <div className="chat-title-wrap"><GroupAvatar room={selectedRoom} className="large" /><div><div className="chat-title-line"><h1>{selectedRoom.name}</h1><span className="private-pill"><span className="online-pip" /> EN VIVO</span></div><p>{selectedRoom.description || 'Conversación de grupo'} <span className="title-separator">·</span> {members.length} miembros</p></div></div>
               <details className="room-menu"><summary className="icon-button" aria-label="Acciones del grupo"><MoreHorizontal /></summary><div className="menu-popover"><button onClick={() => void clearChat()}><Trash2 /> Vaciar chat para mí</button><button className="danger-action" onClick={() => void leaveGroup()}><ArrowRight /> Salir del grupo</button></div></details>
             </div>
             <div className="chat-feed" aria-live="polite" aria-relevant="additions text">

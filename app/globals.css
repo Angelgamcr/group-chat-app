@@ -133,7 +133,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .room-item { display: flex; min-height: 58px; align-items: center; gap: 10px; padding: 7px 8px; border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--foreground); cursor: pointer; text-align: left; }
 .room-item:hover { background: color-mix(in srgb, var(--card) 75%, transparent); }
 .room-item.selected { border-color: color-mix(in srgb, var(--primary) 20%, transparent); background: color-mix(in srgb, var(--primary) 8%, var(--card)); }
-.room-avatar { display: grid; width: 36px; height: 36px; flex: 0 0 auto; place-items: center; border-radius: 11px; background: color-mix(in srgb, var(--muted) 13%, var(--card)); color: var(--muted); font-family: var(--font-geist-mono), monospace; font-size: 10px; font-weight: 650; }
+.room-avatar { position: relative; display: grid; width: 36px; height: 36px; flex: 0 0 auto; overflow: hidden; place-items: center; border-radius: 11px; background: color-mix(in srgb, var(--muted) 13%, var(--card)); color: var(--muted); font-family: var(--font-geist-mono), monospace; font-size: 10px; font-weight: 650; }
+.room-avatar > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .room-item.selected .room-avatar { background: var(--primary); color: var(--primary-foreground); }
 .room-avatar.large { width: 42px; height: 42px; border-radius: 13px; font-size: 11px; }
 .room-copy, .discover-copy, .member-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 4px; }
