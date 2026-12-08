@@ -155,11 +155,16 @@ export function MessagingWorkspace({ userId, email, username }: Props) {
   }, [rooms, selectedId])
 
   async function selectRoom(room: Room) {
+    const lastReadAt = new Date().toISOString()
+    const roomsToMarkRead = selectedId && selectedId !== room.id ? [selectedId, room.id] : [room.id]
     setSelectedId(room.id)
     setMobileNav(false)
     setMobileMembersOpen(false)
-    await supabase.from('group_members').update({ last_read_at: new Date().toISOString() })
-      .eq('group_id', room.id).eq('user_id', userId)
+    const results = await Promise.all(roomsToMarkRead.map((groupId) =>
+      supabase.from('group_members').update({ last_read_at: lastReadAt })
+        .eq('group_id', groupId).eq('user_id', userId),
+    ))
+    if (results.some(({ error }) => error)) setFeedback('No se pudo actualizar el estado de lectura del grupo.')
     void refreshRooms()
   }
 
