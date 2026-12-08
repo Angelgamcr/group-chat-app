@@ -5,7 +5,7 @@ import useSWR from 'swr'
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
-  ArrowRight, ChevronDown, CircleHelp, Compass, Hash, LogOut, Menu,
+  ArrowRight, CircleHelp, Compass, Hash, LogOut, Menu,
   MessageCircle, MoreHorizontal, Pencil, Plus, Search, Send, Settings2,
   ShieldCheck, Trash2, Users, X,
 } from 'lucide-react'
@@ -16,7 +16,7 @@ type Room = {
   role: 'admin' | 'member'; cleared_at: string | null; last_read_at: string; unread: number
 }
 type DiscoverRoom = { id: string; name: string; description: string; avatar_url: string | null; created_at: string }
-type Message = { id: string; author_id: string; content: string; created_at: string; edited_at: string | null; username: string }
+type Message = { id: string; author_id: string; content: string; created_at: string; edited_at: string | null; deleted_at: string | null; username: string }
 type Member = { user_id: string; role: 'admin' | 'member'; username: string }
 
 const supabase = createClient() as any
@@ -49,6 +49,7 @@ export function MessagingWorkspace({ userId, email, username }: Props) {
   const [feedback, setFeedback] = useState('')
   const [working, setWorking] = useState(false)
   const [mobileNav, setMobileNav] = useState(false)
+  const [mobileMembersOpen, setMobileMembersOpen] = useState(false)
 
   const { data: roomData, error: roomError, mutate: refreshRooms } = useSWR(
     ['rooms', userId],
@@ -97,7 +98,7 @@ export function MessagingWorkspace({ userId, email, username }: Props) {
     selectedId ? ['messages', selectedId, selectedRoom?.cleared_at] : null,
     async () => {
       const { data, error } = await supabase.from('messages')
-        .select('id,author_id,content,created_at,edited_at')
+        .select('id,author_id,content,created_at,edited_at,deleted_at')
         .eq('group_id', selectedId).order('created_at', { ascending: true }).limit(300)
       if (error) throw error
       const ids = [...new Set((data ?? []).map((item: any) => item.author_id))]
@@ -136,6 +137,7 @@ export function MessagingWorkspace({ userId, email, username }: Props) {
   async function selectRoom(room: Room) {
     setSelectedId(room.id)
     setMobileNav(false)
+    setMobileMembersOpen(false)
     await supabase.from('group_members').update({ last_read_at: new Date().toISOString() })
       .eq('group_id', room.id).eq('user_id', userId)
     void refreshRooms()
@@ -200,8 +202,9 @@ export function MessagingWorkspace({ userId, email, username }: Props) {
 
   async function deleteMessage(messageId: string) {
     if (!window.confirm('¿Borrar este mensaje para todos los miembros del grupo?')) return
-    const { error } = await supabase.from('messages').delete().eq('id', messageId).eq('author_id', userId)
-    if (error) setFeedback('No se pudo borrar el mensaje.')
+    const { error } = await supabase.rpc('soft_delete_group_message', { p_message_id: messageId })
+    if (error) setFeedback('No se pudo borrar el mensaje. Solo su autor o un administrador pueden hacerlo.')
+    else await refreshMessages()
   }
 
   async function clearChat() {
@@ -222,6 +225,7 @@ export function MessagingWorkspace({ userId, email, username }: Props) {
     if (error) setFeedback('No se pudo salir del grupo.')
     else {
       setSelectedId(null)
+      setMobileMembersOpen(false)
       await refreshRooms()
     }
   }
@@ -229,7 +233,31 @@ export function MessagingWorkspace({ userId, email, username }: Props) {
   async function promoteMember(member: Member) {
     const { error } = await supabase.rpc('promote_group_member', { p_group_id: selectedId, p_user_id: member.user_id })
     if (error) setFeedback('No se pudo cambiar el rol. Solo un admin del grupo puede hacerlo.')
-    else await refreshMembers()
+    else {
+      await refreshMembers()
+      await refreshRooms()
+    }
+  }
+
+  async function removeMember(member: Member) {
+    if (!selectedRoom || !window.confirm(`¿Sacar a ${member.username} de #${selectedRoom.name}?`)) return
+    const { error } = await supabase.rpc('remove_group_member', { p_group_id: selectedRoom.id, p_user_id: member.user_id })
+    if (error) setFeedback('No se pudo sacar a este miembro.')
+    else {
+      await refreshMembers()
+      await refreshRooms()
+    }
+  }
+
+  async function deleteGroup() {
+    if (!selectedRoom || !window.confirm(`¿Eliminar #${selectedRoom.name} y todo su historial para todos los miembros? Esta acción no se puede deshacer.`)) return
+    const { error } = await supabase.rpc('delete_group', { p_group_id: selectedRoom.id })
+    if (error) setFeedback('No se pudo eliminar el grupo. Solo un administrador puede hacerlo.')
+    else {
+      setMobileMembersOpen(false)
+      setSelectedId(null)
+      await refreshRooms()
+    }
   }
 
   return (
@@ -279,8 +307,8 @@ export function MessagingWorkspace({ userId, email, username }: Props) {
         <section className="chat-column" aria-label="Conversación">
           {selectedRoom ? <>
             <div className="chat-header">
-              <div className="chat-title-wrap"><GroupAvatar room={selectedRoom} className="large" /><div><div className="chat-title-line"><h1>{selectedRoom.name}</h1><span className="private-pill"><span className="online-pip" /> EN VIVO</span></div><p>{selectedRoom.description || 'Conversación de grupo'} <span className="title-separator">·</span> {members.length} miembros</p></div></div>
-              <details className="room-menu"><summary className="icon-button" aria-label="Acciones del grupo"><MoreHorizontal /></summary><div className="menu-popover"><button onClick={() => void clearChat()}><Trash2 /> Vaciar chat para mí</button><button className="danger-action" onClick={() => void leaveGroup()}><ArrowRight /> Salir del grupo</button></div></details>
+              <button type="button" className="chat-title-wrap room-info-trigger" onClick={() => setMobileMembersOpen(true)} aria-label={`Ver miembros de ${selectedRoom.name}`}><GroupAvatar room={selectedRoom} className="large" /><span className="room-info-copy"><span className="chat-title-line"><strong>{selectedRoom.name}</strong><span className="private-pill"><span className="online-pip" /> EN VIVO</span></span><span className="chat-subtitle">{selectedRoom.description || 'Conversación de grupo'} <span className="title-separator">·</span> {members.length} miembros</span></span></button>
+              <details className="room-menu"><summary className="icon-button" aria-label="Acciones del grupo"><MoreHorizontal /></summary><div className="menu-popover"><button onClick={() => void clearChat()}><Trash2 /> Vaciar chat para mí</button>{selectedRoom.role === 'admin' ? <button className="danger-action" onClick={() => void deleteGroup()}><Trash2 /> Eliminar grupo</button> : <button className="danger-action" onClick={() => void leaveGroup()}><ArrowRight /> Salir del grupo</button>}</div></details>
             </div>
             <div className="chat-feed" aria-live="polite" aria-relevant="additions text">
               <div className="feed-date"><span /> <span>AHORA EN #{selectedRoom.name.toUpperCase()}</span> <span /></div>
@@ -293,8 +321,8 @@ export function MessagingWorkspace({ userId, email, username }: Props) {
                 return <article className={`message-row ${own ? 'own-message' : ''} ${showAuthor ? 'new-author' : ''}`} key={message.id}>
                   {!own && <span className="message-avatar">{showAuthor ? initials(message.username) : ''}</span>}
                   <div className="message-body">
-                    {showAuthor && <div className="message-meta"><strong>{own ? 'Tú' : message.username}</strong><time dateTime={message.created_at}>{dateLabel(message.created_at)}</time>{message.edited_at && <span className="edited-label">editado</span>}</div>}
-                    {editingId === message.id ? <div className="edit-message"><textarea aria-label="Editar mensaje" maxLength={4000} value={editContent} onChange={(event) => setEditContent(event.target.value)} /><div><button className="text-button" onClick={() => setEditingId(null)}>Cancelar</button><button className="primary-button small-button" onClick={() => void saveEdit(message.id)}>Guardar</button></div></div> : <div className="message-line"><p className="message-bubble">{message.content}</p>{own && <details className="message-actions"><summary aria-label="Acciones del mensaje"><MoreHorizontal /></summary><div className="menu-popover"><button onClick={() => { setEditingId(message.id); setEditContent(message.content) }}><Pencil /> Editar</button><button className="danger-action" onClick={() => void deleteMessage(message.id)}><Trash2 /> Borrar para todos</button></div></details>}</div>}
+                    {showAuthor && <div className="message-meta"><strong>{own ? 'Tú' : message.username}</strong><time dateTime={message.created_at}>{dateLabel(message.created_at)}</time>{message.edited_at && !message.deleted_at && <span className="edited-label">editado</span>}</div>}
+                    {message.deleted_at ? <p className="message-bubble deleted-message" aria-label="Mensaje eliminado">Este mensaje fue eliminado por el usuario o el administrador.</p> : editingId === message.id ? <div className="edit-message"><textarea aria-label="Editar mensaje" maxLength={4000} value={editContent} onChange={(event) => setEditContent(event.target.value)} /><div><button className="text-button" onClick={() => setEditingId(null)}>Cancelar</button><button className="primary-button small-button" onClick={() => void saveEdit(message.id)}>Guardar</button></div></div> : <div className="message-line"><p className="message-bubble">{message.content}</p>{(own || selectedRoom.role === 'admin') && <details className="message-actions"><summary aria-label="Acciones del mensaje"><MoreHorizontal /></summary><div className="menu-popover">{own && <button onClick={() => { setEditingId(message.id); setEditContent(message.content) }}><Pencil /> Editar</button>}<button className="danger-action" onClick={() => void deleteMessage(message.id)}><Trash2 /> Borrar para todos</button></div></details>}</div>}
                   </div>
                   {own && !showAuthor && <time className="own-time" dateTime={message.created_at}>{dateLabel(message.created_at)}</time>}
                 </article>
@@ -309,18 +337,19 @@ export function MessagingWorkspace({ userId, email, username }: Props) {
           <div className="chat-footer"><span>Los mensajes se sincronizan en tiempo real</span><span className="footer-actions"><Settings2 aria-hidden="true" /> Lobby workspace</span></div>
         </section>
 
-        <aside className="members-sidebar" aria-label="Miembros del grupo">
+        <aside className={`members-sidebar ${mobileMembersOpen ? 'mobile-members-open' : ''}`} aria-label="Miembros del grupo">
           {selectedRoom ? <>
-            <div className="members-head"><div><p className="eyebrow">EL GRUPO</p><h2>Miembros <span>{members.length}</span></h2></div><button className="icon-button" aria-label="Más opciones"><ChevronDown /></button></div>
+            <div className="members-head"><div><p className="eyebrow">EL GRUPO</p><h2>Miembros <span>{members.length}</span></h2></div><button className="icon-button member-panel-close" onClick={() => setMobileMembersOpen(false)} aria-label="Cerrar miembros"><X /></button></div>
             <div className="group-about"><span className="about-icon"><Users aria-hidden="true" /></span><p>{selectedRoom.description || 'Un espacio para conversar y compartir con el grupo.'}</p><div className="group-stats"><span><strong>{members.length}</strong> miembros</span><span><strong>{selectedRoom.role === 'admin' ? 'Admin' : 'Miembro'}</strong> tu rol</span></div></div>
             <div className="member-section"><div className="section-label"><span>PERSONAS</span><span>{members.length.toString().padStart(2, '0')}</span></div>
               {members.map((member) => <div className="member-item" key={member.user_id}><span className="member-avatar">{initials(member.username)}</span><span className="member-copy"><strong>{member.username}{member.user_id === userId ? ' (tú)' : ''}</strong><small>{member.role === 'admin' ? 'Administrador' : 'Miembro'}</small></span>
-                {member.role === 'admin' ? <span className="admin-badge"><ShieldCheck aria-hidden="true" /> ADMIN</span> : selectedRoom.role === 'admin' && <button className="promote-button" onClick={() => void promoteMember(member)} title={`Hacer admin a ${member.username}`} aria-label={`Hacer admin a ${member.username}`}><ShieldCheck aria-hidden="true" /></button>}
+                {selectedRoom.role === 'admin' && member.user_id !== userId && <span className="member-admin-actions">{member.role === 'admin' ? <span className="admin-badge"><ShieldCheck aria-hidden="true" /> ADMIN</span> : <button className="promote-button" onClick={() => void promoteMember(member)} title={`Hacer admin a ${member.username}`} aria-label={`Hacer admin a ${member.username}`}><ShieldCheck aria-hidden="true" /></button>}<button className="remove-member-button" onClick={() => void removeMember(member)} title={`Sacar a ${member.username}`} aria-label={`Sacar a ${member.username}`}><Trash2 aria-hidden="true" /></button></span>}
               </div>)}
             </div>
-            <div className="members-note"><ShieldCheck aria-hidden="true" /><p>Solo los administradores pueden asignar nuevos roles.</p></div>
+            <div className="members-note"><ShieldCheck aria-hidden="true" /><p>{selectedRoom.role === 'admin' ? 'Como administrador, puedes asignar roles y moderar el grupo.' : 'Solo los administradores pueden asignar roles y moderar el grupo.'}</p></div>
           </> : <div className="members-empty"><Users aria-hidden="true" /><p>Los detalles del grupo aparecerán aquí.</p></div>}
-          <button className="member-invite" onClick={() => { setMobileNav(true); document.querySelector<HTMLInputElement>('.search-box input')?.focus() }}><Plus aria-hidden="true" /> Descubrir grupos</button>
+          <button className="member-invite" onClick={() => { setMobileMembersOpen(false); setMobileNav(true); document.querySelector<HTMLInputElement>('.search-box input')?.focus() }}><Plus aria-hidden="true" /> Descubrir grupos</button>
+
         </aside>
       </div>
     </main>
