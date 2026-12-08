@@ -126,6 +126,15 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .create-title { display: flex; align-items: center; justify-content: space-between; font-size: 12px; }
 .create-group-form input, .create-group-form textarea { width: 100%; min-height: 36px; padding: 9px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--background); color: var(--foreground); font-size: 11px; resize: vertical; }
 .create-group-form textarea { min-height: 54px; }
+.confirmation-dialog { width: min(420px, calc(100vw - 32px)); max-width: calc(100vw - 32px); margin: auto; padding: 0; border: 1px solid var(--border); border-radius: 16px; background: var(--card); color: var(--foreground); box-shadow: 0 24px 80px color-mix(in srgb, var(--background) 72%, transparent); }
+.confirmation-dialog::backdrop { background: color-mix(in srgb, var(--background) 72%, transparent); backdrop-filter: blur(3px); }
+.confirmation-content { display: flex; flex-direction: column; gap: 12px; padding: 24px; }
+.confirmation-content .eyebrow { margin: 0; color: var(--primary); }
+.confirmation-content h2 { margin: 0; font-size: 19px; font-weight: 620; letter-spacing: -.03em; }
+.confirmation-content > p:not(.eyebrow) { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.confirmation-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 8px; }
+.confirmation-actions .text-button { min-height: 40px; padding: 0 12px; }
+.confirmation-danger { min-height: 40px; background: color-mix(in srgb, var(--primary) 18%, var(--card)); color: var(--foreground); }
 .small-button { min-height: 34px; padding: 0 12px; font-size: 11px; }
 .section-label { display: flex; align-items: center; justify-content: space-between; color: var(--muted); font-family: var(--font-geist-mono), monospace; font-size: 9px; font-weight: 600; letter-spacing: .11em; }
 .count-label { color: var(--muted); opacity: .7; }
@@ -249,6 +258,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .mobile-discover-link { display: none; }
 .page-error { margin: 14px; }
 
+.mobile-panel-backdrop { display: none; }
 .members-sidebar { display: flex; min-height: 0; flex-direction: column; padding: 26px 17px 14px; border-left: 1px solid var(--border); background: color-mix(in srgb, var(--card) 36%, var(--background)); }
 .members-head { padding: 0 2px 18px; }
 .members-head h2 { display: flex; align-items: center; gap: 8px; }
@@ -289,6 +299,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 
 @media (max-width: 1180px) {
   .workspace-grid { position: relative; grid-template-columns: 245px minmax(0, 1fr); }
+  .mobile-panel-backdrop { position: absolute; z-index: 1; inset: 0; display: block; border: 0; background: color-mix(in srgb, var(--background) 64%, transparent); cursor: pointer; }
   .members-sidebar { display: none; }
   .members-sidebar.mobile-members-open { position: absolute; z-index: 4; top: 0; right: 0; bottom: 0; display: flex; width: min(340px, 100%); min-height: calc(100svh - 64px); border-left: 1px solid var(--border); box-shadow: -18px 0 55px color-mix(in srgb, #101a23 65%, transparent); }
   .member-panel-close { display: inline-grid; }

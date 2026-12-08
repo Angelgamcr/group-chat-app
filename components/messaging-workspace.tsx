@@ -2,7 +2,7 @@
 
 import { createClient } from '@/lib/supabase/client'
 import useSWR from 'swr'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   ArrowRight, CircleHelp, Compass, Hash, LogOut, Menu,
@@ -18,6 +18,7 @@ type Room = {
 type DiscoverRoom = { id: string; name: string; description: string; avatar_url: string | null; created_at: string }
 type Message = { id: string; author_id: string; content: string; created_at: string; edited_at: string | null; deleted_at: string | null; username: string }
 type Member = { user_id: string; role: 'admin' | 'member'; username: string }
+type Confirmation = { title: string; description: string; confirmLabel: string; onConfirm: () => Promise<void> }
 
 const supabase = createClient() as any
 const initials = (name: string) => name.trim().slice(0, 2).toUpperCase()
@@ -50,6 +51,25 @@ export function MessagingWorkspace({ userId, email, username }: Props) {
   const [working, setWorking] = useState(false)
   const [mobileNav, setMobileNav] = useState(false)
   const [mobileMembersOpen, setMobileMembersOpen] = useState(false)
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null)
+  const confirmationDialogRef = useRef<HTMLDialogElement>(null)
+
+  useEffect(() => {
+    if (!createOpen) return
+    const dismissOutside = (event: PointerEvent) => {
+      if (event.target instanceof Element && event.target.closest('.create-group-form, .add-button, .create-text-button')) return
+      setCreateOpen(false)
+    }
+    document.addEventListener('pointerdown', dismissOutside)
+    return () => document.removeEventListener('pointerdown', dismissOutside)
+  }, [createOpen])
+
+  useEffect(() => {
+    const dialog = confirmationDialogRef.current
+    if (!dialog) return
+    if (confirmation && !dialog.open) dialog.showModal()
+    else if (!confirmation && dialog.open) dialog.close()
+  }, [confirmation])
 
   const { data: roomData, error: roomError, mutate: refreshRooms } = useSWR(
     ['rooms', userId],
@@ -200,34 +220,54 @@ export function MessagingWorkspace({ userId, email, username }: Props) {
     else setEditingId(null)
   }
 
-  async function deleteMessage(messageId: string) {
-    if (!window.confirm('¿Borrar este mensaje para todos los miembros del grupo?')) return
-    const { error } = await supabase.rpc('soft_delete_group_message', { p_message_id: messageId })
-    if (error) setFeedback('No se pudo borrar el mensaje. Solo su autor o un administrador pueden hacerlo.')
-    else await refreshMessages()
+  function deleteMessage(messageId: string) {
+    setConfirmation({
+      title: 'Eliminar mensaje',
+      description: 'Este mensaje se borrará para todos los miembros del grupo.',
+      confirmLabel: 'Borrar mensaje',
+      onConfirm: async () => {
+        const { error } = await supabase.rpc('soft_delete_group_message', { p_message_id: messageId })
+        if (error) setFeedback('No se pudo borrar el mensaje. Solo su autor o un administrador pueden hacerlo.')
+        else await refreshMessages()
+      },
+    })
   }
 
-  async function clearChat() {
-    if (!selectedRoom || !window.confirm('Se ocultará el historial anterior solo para ti. ¿Continuar?')) return
-    const now = new Date().toISOString()
-    const { error } = await supabase.from('group_members').update({ cleared_at: now, last_read_at: now })
-      .eq('group_id', selectedRoom.id).eq('user_id', userId)
-    if (error) setFeedback('No se pudo vaciar el historial.')
-    else {
-      await refreshMessages()
-      await refreshRooms()
-    }
+  function clearChat() {
+    if (!selectedRoom) return
+    setConfirmation({
+      title: 'Vaciar historial',
+      description: 'Se ocultará el historial anterior solo para ti.',
+      confirmLabel: 'Vaciar chat',
+      onConfirm: async () => {
+        const now = new Date().toISOString()
+        const { error } = await supabase.from('group_members').update({ cleared_at: now, last_read_at: now })
+          .eq('group_id', selectedRoom.id).eq('user_id', userId)
+        if (error) setFeedback('No se pudo vaciar el historial.')
+        else {
+          await refreshMessages()
+          await refreshRooms()
+        }
+      },
+    })
   }
 
-  async function leaveGroup() {
-    if (!selectedRoom || !window.confirm(`¿Salir de #${selectedRoom.name}?`)) return
-    const { error } = await supabase.from('group_members').delete().eq('group_id', selectedRoom.id).eq('user_id', userId)
-    if (error) setFeedback('No se pudo salir del grupo.')
-    else {
-      setSelectedId(null)
-      setMobileMembersOpen(false)
-      await refreshRooms()
-    }
+  function leaveGroup() {
+    if (!selectedRoom) return
+    setConfirmation({
+      title: 'Salir del grupo',
+      description: `¿Quieres salir de #${selectedRoom.name}?`,
+      confirmLabel: 'Salir del grupo',
+      onConfirm: async () => {
+        const { error } = await supabase.from('group_members').delete().eq('group_id', selectedRoom.id).eq('user_id', userId)
+        if (error) setFeedback('No se pudo salir del grupo.')
+        else {
+          setSelectedId(null)
+          setMobileMembersOpen(false)
+          await refreshRooms()
+        }
+      },
+    })
   }
 
   async function promoteMember(member: Member) {
@@ -239,25 +279,45 @@ export function MessagingWorkspace({ userId, email, username }: Props) {
     }
   }
 
-  async function removeMember(member: Member) {
-    if (!selectedRoom || !window.confirm(`¿Sacar a ${member.username} de #${selectedRoom.name}?`)) return
-    const { error } = await supabase.rpc('remove_group_member', { p_group_id: selectedRoom.id, p_user_id: member.user_id })
-    if (error) setFeedback('No se pudo sacar a este miembro.')
-    else {
-      await refreshMembers()
-      await refreshRooms()
-    }
+  function removeMember(member: Member) {
+    if (!selectedRoom) return
+    setConfirmation({
+      title: 'Quitar miembro',
+      description: `Se quitará a ${member.username} de #${selectedRoom.name}.`,
+      confirmLabel: 'Quitar miembro',
+      onConfirm: async () => {
+        const { error } = await supabase.rpc('remove_group_member', { p_group_id: selectedRoom.id, p_user_id: member.user_id })
+        if (error) setFeedback('No se pudo sacar a este miembro.')
+        else {
+          await refreshMembers()
+          await refreshRooms()
+        }
+      },
+    })
   }
 
-  async function deleteGroup() {
-    if (!selectedRoom || !window.confirm(`¿Eliminar #${selectedRoom.name} y todo su historial para todos los miembros? Esta acción no se puede deshacer.`)) return
-    const { error } = await supabase.rpc('delete_group', { p_group_id: selectedRoom.id })
-    if (error) setFeedback('No se pudo eliminar el grupo. Solo un administrador puede hacerlo.')
-    else {
-      setMobileMembersOpen(false)
-      setSelectedId(null)
-      await refreshRooms()
-    }
+  function deleteGroup() {
+    if (!selectedRoom || selectedRoom.role !== 'admin') return
+    setConfirmation({
+      title: 'Eliminar grupo',
+      description: `Se eliminará #${selectedRoom.name} y todo su historial para todos los miembros. Esta acción no se puede deshacer.`,
+      confirmLabel: 'Eliminar grupo',
+      onConfirm: async () => {
+        const { error } = await supabase.rpc('delete_group', { p_group_id: selectedRoom.id })
+        if (error) setFeedback('No se pudo eliminar el grupo. Solo un administrador puede hacerlo.')
+        else {
+          setMobileMembersOpen(false)
+          setSelectedId(null)
+          await refreshRooms()
+        }
+      },
+    })
+  }
+
+  async function confirmPendingAction() {
+    const action = confirmation?.onConfirm
+    setConfirmation(null)
+    if (action) await action()
   }
 
   return (
@@ -273,6 +333,7 @@ export function MessagingWorkspace({ userId, email, username }: Props) {
       </header>
 
       <div className="workspace-grid">
+        {(mobileNav || mobileMembersOpen) && <button type="button" className="mobile-panel-backdrop" aria-label="Cerrar panel" onClick={() => { setMobileNav(false); setMobileMembersOpen(false) }} />}
         <aside className={`left-sidebar ${mobileNav ? 'mobile-open' : ''}`} aria-label="Navegación de grupos">
           <div className="sidebar-heading"><div><p className="eyebrow">TU ESPACIO</p><h2>Conversaciones</h2></div><button className="icon-button add-button" aria-label="Crear grupo" onClick={() => setCreateOpen((value) => !value)}><Plus /></button></div>
           {createOpen && <form className="create-group-form" onSubmit={createGroup}>
@@ -352,6 +413,24 @@ export function MessagingWorkspace({ userId, email, username }: Props) {
 
         </aside>
       </div>
+      <dialog
+        ref={confirmationDialogRef}
+        className="confirmation-dialog"
+        aria-labelledby="confirmation-title"
+        aria-describedby="confirmation-description"
+        onCancel={(event) => { event.preventDefault(); setConfirmation(null) }}
+        onClick={(event) => { if (event.target === event.currentTarget) setConfirmation(null) }}
+      >
+        {confirmation && <div className="confirmation-content">
+          <p className="eyebrow">CONFIRMACIÓN</p>
+          <h2 id="confirmation-title">{confirmation.title}</h2>
+          <p id="confirmation-description">{confirmation.description}</p>
+          <div className="confirmation-actions">
+            <button type="button" className="text-button" onClick={() => setConfirmation(null)}>Cancelar</button>
+            <button type="button" className="primary-button confirmation-danger" onClick={() => void confirmPendingAction()}>{confirmation.confirmLabel}</button>
+          </div>
+        </div>}
+      </dialog>
     </main>
   )
 }
