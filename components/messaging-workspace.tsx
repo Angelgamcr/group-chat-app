@@ -110,8 +110,8 @@ export function MessagingWorkspace({ userId, email, username }: Props) {
       })
       .subscribe()
     return () => { void supabase.removeChannel(channel) }
-  // The active room owns this subscription; SWR revalidators are stable for this key.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // The active room owns this subscription; SWR revalidators are stable for this key.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId])
 
   const { data: messages = [], error: messageError, mutate: refreshMessages } = useSWR<Message[]>(
@@ -387,10 +387,60 @@ export function MessagingWorkspace({ userId, email, username }: Props) {
                 return <article className={`message-row ${own ? 'own-message' : ''} ${showAuthor ? 'new-author' : ''}`} key={message.id}>
                   {!own && <span className="message-avatar">{showAuthor ? initials(message.username) : ''}</span>}
                   <div className="message-body">
-                    {showAuthor && <div className="message-meta"><strong>{own ? 'Tú' : message.username}</strong><time dateTime={message.created_at}>{dateLabel(message.created_at)}</time>{message.edited_at && !message.deleted_at && <span className="edited-label">editado</span>}</div>}
-                    {message.deleted_at ? <p className="message-bubble deleted-message" aria-label="Mensaje eliminado">Este mensaje fue eliminado por el usuario o el administrador.</p> : editingId === message.id ? <div className="edit-message"><textarea aria-label="Editar mensaje" maxLength={4000} value={editContent} onChange={(event) => setEditContent(event.target.value)} /><div><button className="text-button" onClick={() => setEditingId(null)}>Cancelar</button><button className="primary-button small-button" onClick={() => void saveEdit(message.id)}>Guardar</button></div></div> : <div className="message-line"><p className="message-bubble">{message.content}</p>{(own || selectedRoom.role === 'admin') && <details className="message-actions"><summary aria-label="Acciones del mensaje"><MoreHorizontal /></summary><div className="menu-popover">{own && <button onClick={() => { setEditingId(message.id); setEditContent(message.content) }}><Pencil /> Editar</button>}<button className="danger-action" onClick={() => void deleteMessage(message.id)}><Trash2 /> Borrar para todos</button></div></details>}</div>}
+                    {showAuthor &&
+                      <div className="message-meta">
+                        <strong>{own ? 'Tú' : message.username}</strong>
+                        {/* <time dateTime={message.created_at}>{dateLabel(message.created_at)}</time> */}
+                        {message.edited_at && !message.deleted_at &&
+                          <span className="edited-label">editado</span>
+                        }
+                      </div>
+                    }
+                    {message.deleted_at
+                      ? <p className="message-bubble deleted-message" aria-label="Mensaje eliminado">Este mensaje fue eliminado por el usuario o el administrador.</p>
+                      : editingId === message.id
+                        ? <div className="edit-message">
+                          <textarea aria-label="Editar mensaje" maxLength={4000} value={editContent} onChange={(event) => setEditContent(event.target.value)} />
+                          <div>
+                            <button className="text-button" onClick={() => setEditingId(null)}>
+                              Cancelar
+                            </button>
+                            <button className="primary-button small-button" onClick={() => void saveEdit(message.id)}>Guardar</button>
+                          </div>
+                        </div>
+                        : <div className="message-line">
+                          <p className="message-bubble">
+                            {message.content}
+                          </p>
+                          {(own || selectedRoom.role === 'admin')
+                            ? <details className="message-actions">
+                              <summary aria-label="Acciones del mensaje">
+                                <MoreHorizontal />
+                                <time className="own-time" dateTime={message.created_at}>
+                                  {dateLabel(message.created_at)}
+                                </time>
+                              </summary>
+                              <div className="menu-popover">
+                                {own
+                                  && <button onClick={() => { setEditingId(message.id); setEditContent(message.content) }}><Pencil />
+                                    Editar
+                                  </button>}
+                                <button className="danger-action" onClick={() => void deleteMessage(message.id)}>
+                                  <Trash2 />
+                                  Borrar para todos
+                                </button>
+                              </div>
+                            </details>
+                            : <time className="own-time" dateTime={message.created_at}>
+                              {dateLabel(message.created_at)}
+                            </time>}
+                        </div>}
                   </div>
-                  {own && !showAuthor && <time className="own-time" dateTime={message.created_at}>{dateLabel(message.created_at)}</time>}
+                  {/* {own && !showAuthor
+                    && <time className="own-time" dateTime={message.created_at}>
+                      {dateLabel(message.created_at)}
+                    </time>
+                  } */}
                 </article>
               })}
               {feedback && <p className="inline-error" role="status">{feedback}<button onClick={() => setFeedback('')} aria-label="Cerrar aviso"><X /></button></p>}
